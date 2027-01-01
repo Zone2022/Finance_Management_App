@@ -1,7 +1,9 @@
+import '../widgets/material_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../database/database_helper.dart';
 import 'data_refresh_mixin.dart';
+import 'monthly_budget_screen.dart';
 import '../widgets/expense_pie_chart.dart';
 import '../widgets/trend_line_chart.dart';
 import '../widgets/monthly_bar_chart.dart';
@@ -65,51 +67,127 @@ class _ReportsScreenState extends State<ReportsScreen>
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            '本月支出分类',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(height: 220, child: ExpensePieChart(data: _categoryData)),
-          const SizedBox(height: 24),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text(
-                '月度支出趋势',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-              ),
-              DropdownButton<int>(
-                value: _selectedYear,
-                items: List.generate(
-                  5,
-                  (i) => DropdownMenuItem(
-                    value: DateTime.now().year - i,
-                    child: Text('${DateTime.now().year - i}'),
-                  ),
+          Paper(
+            padding: EdgeInsets.zero,
+            child: ListTile(
+              leading: const Icon(Icons.account_balance_wallet_outlined),
+              title: const Text('月度预算'),
+              subtitle: const Text('查看各分类支出与额度'),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push(
+                context,
+                MaterialPageRoute<void>(
+                  builder: (_) => const MonthlyBudgetScreen(),
                 ),
-                onChanged: (year) {
-                  setState(() {
-                    _selectedYear = year!;
-                    _loading = true;
-                  });
-                  loadData();
-                },
               ),
-            ],
+            ),
           ),
-          const SizedBox(height: 12),
-          SizedBox(
-            height: 220,
-            child: MonthlyBarChart(data: _monthlyData, year: _selectedYear),
+          if (_categoryData.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Paper(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '本月支出分类',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(height: 16),
+                  ExpensePieChart(data: _categoryData),
+                ],
+              ),
+            ),
+          ],
+          const SizedBox(height: 16),
+          Paper(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Wrap(
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text(
+                      '月度支出趋势',
+                      style: TextStyle(
+                        fontSize: 20,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                    DropdownButton<int>(
+                      value: _selectedYear,
+                      items: List.generate(
+                        5,
+                        (i) => DropdownMenuItem(
+                          value: DateTime.now().year - i,
+                          child: Text('${DateTime.now().year - i}'),
+                        ),
+                      ),
+                      onChanged: (year) {
+                        setState(() {
+                          _selectedYear = year!;
+                          _loading = true;
+                        });
+                        loadData();
+                      },
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                if (_monthlyData.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 40),
+                    child: Column(
+                      children: [
+                        const Icon(
+                          Icons.bar_chart_rounded,
+                          size: 64,
+                          color: violet,
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          '$_selectedYear 年暂无支出记录',
+                          style: Theme.of(context).textTheme.titleMedium,
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          '记录支出后可查看分类占比和月度趋势',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(color: muted),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  SizedBox(
+                    height: 216,
+                    child: MonthlyBarChart(
+                      data: _monthlyData,
+                      year: _selectedYear,
+                    ),
+                  ),
+              ],
+            ),
           ),
-          const SizedBox(height: 24),
-          const Text(
-            '年度趋势',
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.w600),
-          ),
-          const SizedBox(height: 12),
-          SizedBox(height: 220, child: TrendLineChart(data: _monthlyData)),
+          if (_monthlyData.isNotEmpty) ...[
+            const SizedBox(height: 16),
+            Paper(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    '年度趋势',
+                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
+                  ),
+                  const SizedBox(height: 16),
+                  SizedBox(
+                    height: 216,
+                    child: TrendLineChart(data: _monthlyData),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ],
       ),
     );

@@ -15,6 +15,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.byType(TextField), findsNothing);
+    await tester.ensureVisible(find.byTooltip('配置 DeepSeek'));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('配置 DeepSeek'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'secret-test-value');
@@ -22,6 +24,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('已保存 Key'), findsOneWidget);
     expect(find.text('secret-test-value'), findsNothing);
+    await tester.ensureVisible(find.text('使用'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('使用'));
     await tester.pumpAndSettle();
     expect(find.textContaining('当前使用'), findsOneWidget);

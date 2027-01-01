@@ -48,6 +48,8 @@ void main() {
   test('Claude uses messages endpoint and parses category response', () async {
     final client = MockClient((request) async {
       expect(request.url.host, 'api.anthropic.com');
+      expect(request.headers['x-api-key'], 'test-key');
+      expect(request.headers['authorization'], isNull);
       expect(request.url.path, '/v1/messages');
       expect(request.headers['anthropic-version'], '2023-06-01');
       return http.Response.bytes(

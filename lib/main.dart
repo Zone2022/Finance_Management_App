@@ -7,6 +7,16 @@ import 'services/notification_handler.dart';
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
+  // Opt-in only. Report aggregate timings, never any ledger content.
+  if (const bool.fromEnvironment('MIKO_TIMINGS')) {
+    WidgetsBinding.instance.addTimingsCallback((frames) {
+      final build = frames.map((f) => f.buildDuration.inMicroseconds).join(',');
+      final raster = frames
+          .map((f) => f.rasterDuration.inMicroseconds)
+          .join(',');
+      debugPrint('MikoFrames $build / $raster');
+    });
+  }
   final db = DatabaseHelper();
   try {
     await db.database;

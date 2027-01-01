@@ -89,7 +89,10 @@ class AiService {
             ),
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': 'Bearer $key',
+              if (isClaude)
+                'x-api-key': key
+              else
+                'Authorization': 'Bearer $key',
               if (isClaude) 'anthropic-version': '2023-06-01',
             },
             body: jsonEncode({

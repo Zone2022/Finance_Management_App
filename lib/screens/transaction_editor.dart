@@ -1,42 +1,71 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:intl/intl.dart';
 import 'package:provider/provider.dart';
 import '../database/database_helper.dart';
-import '../models/category.dart';
 import '../models/transaction.dart';
+import '../widgets/material_ui.dart';
+
+Future<void> openEditor(BuildContext context, [Transaction? t]) =>
+    Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => TransactionEditor(transaction: t)),
+    );
+
+int? calculate(String expression) {
+  if (!RegExp(
+    r'^\d{1,10}(\.\d{1,2})?([+-]\d{1,10}(\.\d{1,2})?)*$',
+  ).hasMatch(expression)) {
+    return null;
+  }
+  int cents = 0;
+  for (final token in RegExp(r'[+-]?\d+(?:\.\d+)?').allMatches(expression)) {
+    cents += (double.parse(token[0]!) * 100).round();
+  }
+  return cents > 0 && cents <= 999999999999 ? cents : null;
+}
 
 class TransactionEditor extends StatefulWidget {
   const TransactionEditor({super.key, this.transaction});
   final Transaction? transaction;
   @override
-  State<TransactionEditor> createState() => _TransactionEditorState();
+  State<TransactionEditor> createState() => _Editor();
 }
 
-class _TransactionEditorState extends State<TransactionEditor> {
-  final form = GlobalKey<FormState>();
-  late final TextEditingController amount;
-  late final TextEditingController merchant;
-  late final TextEditingController note;
-  late String category;
-  late String source;
-  late bool expense;
-  late DateTime date;
-  bool saving = false;
-
+class _Editor extends State<TransactionEditor> {
+  late final t = widget.transaction;
+  late final amount = TextEditingController(text: t?.amount.toStringAsFixed(2));
+  late final merchant = TextEditingController(text: t?.merchantName);
+  late final note = TextEditingController(text: t?.note);
+  late String category = t?.category ?? pending, source = t?.source ?? 'manual';
+  late bool expense = t?.isExpense ?? true;
+  late DateTime time = t?.timestamp ?? DateTime.now();
+  late Set<String> tags = {...?t?.tags};
+  List<String> categories = [], labels = [];
+  List<Transaction> proof = [];
+  bool busy = false;
+  String? error;
   @override
   void initState() {
     super.initState();
-    final t = widget.transaction;
-    amount = TextEditingController(text: t?.amount.toStringAsFixed(2) ?? '');
-    merchant = TextEditingController(text: t?.merchantName ?? '');
-    note = TextEditingController(text: t?.note ?? '');
-    category = Category.defaults.any((c) => c.name == t?.category)
-        ? t!.category
-        : '其他';
-    source = ['wechat', 'alipay', 'bank', 'manual'].contains(t?.source)
-        ? t!.source
-        : 'manual';
-    expense = t?.isExpense ?? true;
-    date = t?.timestamp ?? DateTime.now();
+    load();
+  }
+
+  Future<void> load() async {
+    final db = context.read<DatabaseHelper>();
+    final names = await db.choices('category');
+    final all = await db.choices('tag');
+    final links = t?.id == null ? <RowData>[] : await db.links(t!.id);
+    if (mounted) {
+      setState(() {
+        categories = names;
+        labels = all;
+        proof = [
+          for (final e in links)
+            Transaction.fromMap(jsonDecode(e['payload'] as String)),
+        ];
+      });
+    }
   }
 
   @override
@@ -47,132 +76,285 @@ class _TransactionEditorState extends State<TransactionEditor> {
     super.dispose();
   }
 
-  Future<void> save() async {
-    if (!form.currentState!.validate() || saving) return;
-    setState(() => saving = true);
-    final old = widget.transaction;
-    final t = Transaction(
-      id: old?.id,
-      amount: double.parse(amount.text.trim()),
-      merchantName: merchant.text.trim(),
-      category: category,
-      source: source,
-      timestamp: date,
-      note: note.text.trim().isEmpty ? null : note.text.trim(),
-      eventId: old?.eventId,
-      isExpense: expense,
-    );
+  Future<void> save(bool again) async {
+    if (busy) return;
+    final fen = calculate(amount.text.trim());
+    if (fen == null) {
+      setState(() => error = '请输入大于零的金额，最多两位小数');
+      return;
+    }
+    setState(() {
+      busy = true;
+      error = null;
+    });
     try {
       final db = context.read<DatabaseHelper>();
-      if (old == null) {
-        await db.insertTransaction(t);
+      final row = Transaction(
+        id: t?.id,
+        amount: fen / 100,
+        merchantName: merchant.text.trim(),
+        category: category,
+        source: source,
+        timestamp: time,
+        note: note.text.trim(),
+        eventId: t?.eventId,
+        isExpense: expense,
+        tags: tags.toList(),
+        suspect: t?.suspect ?? false,
+        revision: t?.revision ?? 0,
+      );
+      if (t == null) {
+        await db.insertTransaction(row);
       } else {
-        if (await db.updateTransaction(t) != 1) throw StateError('交易不存在');
+        await db.updateTransaction(row);
       }
-      if (mounted) Navigator.pop(context);
+      if (!mounted) return;
+      if (!again) {
+        Navigator.pop(context);
+        return;
+      }
+      setState(() {
+        amount.clear();
+        merchant.clear();
+        note.clear();
+        tags.clear();
+        time = DateTime.now();
+        busy = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('已保存，继续记账'),
+          duration: Duration(seconds: 1),
+        ),
+      );
     } catch (_) {
       if (mounted) {
-        setState(() => saving = false);
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('保存失败，请重试')));
+        setState(() {
+          busy = false;
+          error = '保存失败，请重试';
+        });
       }
     }
   }
 
+  void key(String value) {
+    final text = amount.text;
+    if (value == '⌫') {
+      amount.text = text.isEmpty ? '' : text.substring(0, text.length - 1);
+    } else if (value == '=') {
+      final n = calculate(text);
+      if (n != null) amount.text = (n / 100).toStringAsFixed(2);
+    } else if (text.length < 64) {
+      amount.text = text + value;
+    }
+    setState(() => error = null);
+  }
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(widget.transaction == null ? '新增交易' : '编辑交易')),
-    body: Form(
-      key: form,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
+  Widget build(BuildContext context) {
+    final options = {...categories, category, pending};
+    return Scaffold(
+      appBar: AppBar(title: Text(t == null ? '补记一笔' : '账单详情')),
+      bottomNavigationBar: SafeArea(
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(
+            16,
+            8,
+            16,
+            MediaQuery.viewInsetsOf(context).bottom + 8,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (error != null)
+                Text(
+                  error!,
+                  style: TextStyle(color: Theme.of(context).colorScheme.error),
+                ),
+              Row(
+                children: [
+                  if (t == null)
+                    TextButton(
+                      onPressed: busy ? null : () => save(true),
+                      child: const Text('保存并继续'),
+                    ),
+                  Expanded(
+                    child: FilledButton(
+                      onPressed: busy ? null : () => save(false),
+                      child: const Text('保存'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(18, 8, 18, 40),
         children: [
+          SegmentedButton<bool>(
+            segments: const [
+              ButtonSegment(value: true, label: Text('支出')),
+              ButtonSegment(value: false, label: Text('收入')),
+            ],
+            selected: {expense},
+            onSelectionChanged: (s) => setState(() => expense = s.first),
+          ),
+          const SizedBox(height: 16),
           TextFormField(
             controller: amount,
             keyboardType: const TextInputType.numberWithOptions(decimal: true),
-            decoration: const InputDecoration(labelText: '金额（元）'),
-            validator: (v) {
-              final s = (v ?? '').trim();
-              final n = double.tryParse(s);
-              if (!RegExp(r'^\d{1,10}(\.\d{1,2})?$').hasMatch(s) ||
-                  n == null ||
-                  n <= 0) {
-                return '请输入大于零的金额，最多两位小数';
-              }
-              return null;
-            },
+            style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+            decoration: const InputDecoration(
+              labelText: '金额（元）',
+              prefixText: '¥ ',
+            ),
           ),
+          const SizedBox(height: 8),
+          if (t == null && MediaQuery.viewInsetsOf(context).bottom == 0)
+            for (final row in const [
+              ['7', '8', '9', '⌫'],
+              ['4', '5', '6', '+'],
+              ['1', '2', '3', '-'],
+              ['0', '00', '.', '='],
+            ])
+              Row(
+                children: [
+                  for (final n in row)
+                    Expanded(
+                      child: TextButton(
+                        onPressed: () => key(n),
+                        child: Text(
+                          n,
+                          style: const TextStyle(
+                            fontSize: 21,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+          Wrap(
+            spacing: 7,
+            children: [
+              for (final name in options)
+                ChoiceChip(
+                  showCheckmark: false,
+                  label: Text(name),
+                  selected: category == name,
+                  onSelected: (_) => setState(() => category = name),
+                ),
+            ],
+          ),
+          const SizedBox(height: 12),
           TextFormField(
             controller: merchant,
             decoration: const InputDecoration(labelText: '商户或用途'),
-            validator: (v) => (v ?? '').trim().isEmpty ? '请输入商户或用途' : null,
           ),
-          DropdownButtonFormField<String>(
-            initialValue: category,
-            decoration: const InputDecoration(labelText: '分类'),
-            items: Category.defaults
-                .map(
-                  (c) => DropdownMenuItem(value: c.name, child: Text(c.name)),
-                )
-                .toList(),
-            onChanged: (v) => setState(() => category = v!),
+          const SizedBox(height: 14),
+          TextFormField(
+            controller: note,
+            decoration: const InputDecoration(labelText: '备注（选填）'),
           ),
-          DropdownButtonFormField<String>(
-            initialValue: source,
-            decoration: const InputDecoration(labelText: '来源'),
-            items: const [
-              DropdownMenuItem(value: 'manual', child: Text('手动')),
-              DropdownMenuItem(value: 'wechat', child: Text('微信')),
-              DropdownMenuItem(value: 'alipay', child: Text('支付宝')),
-              DropdownMenuItem(value: 'bank', child: Text('建设银行')),
-            ],
-            onChanged: (v) => setState(() => source = v!),
-          ),
-          SwitchListTile(
-            title: const Text('支出'),
-            subtitle: Text(expense ? '支出' : '收入'),
-            value: expense,
-            onChanged: (v) => setState(() => expense = v),
-          ),
-          ListTile(
-            title: const Text('日期'),
-            subtitle: Text(
-              '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+          if (labels.isNotEmpty || tags.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              children: [
+                for (final name in {...labels, ...tags})
+                  FilterChip(
+                    label: Text('#$name'),
+                    selected: tags.contains(name),
+                    onSelected: (yes) => setState(() {
+                      if (yes) {
+                        tags.add(name);
+                      } else {
+                        tags.remove(name);
+                      }
+                    }),
+                  ),
+              ],
             ),
-            trailing: const Icon(Icons.calendar_today),
+          ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.schedule),
+            title: Text(DateFormat('yyyy-MM-dd HH:mm').format(time)),
             onTap: () async {
-              final selected = await showDatePicker(
+              final date = await showDatePicker(
                 context: context,
-                initialDate: date,
-                firstDate: DateTime(2000),
-                lastDate: DateTime(2100),
+                initialDate: time,
+                firstDate: DateTime(1900),
+                lastDate: DateTime(2200),
               );
-              if (selected != null && mounted) {
+              if (date == null || !context.mounted) return;
+              final hour = await showTimePicker(
+                context: context,
+                initialTime: TimeOfDay.fromDateTime(time),
+              );
+              if (mounted && hour != null) {
                 setState(
-                  () => date = DateTime(
-                    selected.year,
-                    selected.month,
-                    selected.day,
-                    date.hour,
-                    date.minute,
-                    date.second,
+                  () => time = DateTime(
+                    date.year,
+                    date.month,
+                    date.day,
+                    hour.hour,
+                    hour.minute,
                   ),
                 );
               }
             },
           ),
-          TextFormField(
-            controller: note,
-            decoration: const InputDecoration(labelText: '备注（可选）'),
+          DropdownButtonFormField<String>(
+            initialValue: source,
+            items: [
+              for (final s in {...sources.keys, source})
+                DropdownMenuItem(value: s, child: Text(sources[s] ?? s)),
+            ],
+            onChanged: (s) => source = s!,
+            decoration: const InputDecoration(labelText: '来源'),
           ),
-          const SizedBox(height: 24),
-          FilledButton(
-            onPressed: saving ? null : save,
-            child: Text(saving ? '保存中…' : '保存'),
-          ),
+          if (t != null) ...[
+            const SizedBox(height: 16),
+            Text('分类依据 · ${t!.basis}', style: bold),
+          ],
+          for (final row in proof)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              title: Text('${sources[row.source]} · ${money(row.fen)}'),
+              subtitle: Text(
+                '${DateFormat("yyyy-MM-dd HH:mm:ss").format(row.timestamp)}  ${row.merchantName}  ${row.note ?? ""}',
+              ),
+              trailing: proof.length < 2
+                  ? null
+                  : TextButton(
+                      onPressed: () async {
+                        final ok = await showDialog<bool>(
+                          context: context,
+                          builder: (d) => AlertDialog(
+                            title: const Text('拆成独立流水？'),
+                            content: const Text('拆分后这笔金额将单独计入统计。'),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(d, true),
+                                child: const Text('确认拆分'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (ok == true && context.mounted) {
+                          await context.read<DatabaseHelper>().resolve(
+                            row.eventId!,
+                            null,
+                          );
+                          if (context.mounted) Navigator.pop(context);
+                        }
+                      },
+                      child: const Text('拆分'),
+                    ),
+            ),
         ],
       ),
-    ),
-  );
+    );
+  }
 }

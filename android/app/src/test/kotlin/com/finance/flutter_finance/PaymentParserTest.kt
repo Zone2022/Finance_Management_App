@@ -17,4 +17,16 @@ class PaymentParserTest {
         assertNull(PaymentParser.parse("com.chinamworld.main", "动账提醒", "支出人民币0.01元退款"))
         assertNull(PaymentParser.parse("other.app", "Weixin Pay", "¥1.00 paid"))
     }
+
+    @Test fun extractsOnlyExplicitFieldsFromExpandedNotice() {
+        val payment = PaymentParser.parse("com.tencent.mm", "Weixin Pay", "¥1.00 paid", listOf("商户名称：测试商店", "商品名称：咖啡"))!!
+        assertEquals("测试商店", payment.merchant)
+        assertEquals("咖啡", payment.item)
+        val inline = PaymentParser.parse("com.tencent.mm", "Weixin Pay", "¥1.00 paid", listOf("商户：测试商店 商品：咖啡"))!!
+        assertEquals("测试商店", inline.merchant)
+        assertEquals("咖啡", inline.item)
+        val noDetails = PaymentParser.parse("com.tencent.mm", "Weixin Pay", "¥1.00 paid")!!
+        assertEquals("未知商户", noDetails.merchant)
+        assertNull(noDetails.item)
+    }
 }

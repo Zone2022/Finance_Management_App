@@ -4,13 +4,21 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import '../models/transaction.dart';
 import '../database/database_helper.dart';
-import 'classification_service.dart';
 
 class NotificationHandler {
   static const _channel = MethodChannel('com.finance/notifications');
   static final NotificationHandler _instance = NotificationHandler._();
   factory NotificationHandler() => _instance;
   NotificationHandler._();
+  final health = ValueNotifier<Map<dynamic, dynamic>>({});
+  final shared = ValueNotifier(false);
+  Future<void> refresh() async {
+    try {
+      health.value = await listenerStatus();
+      shared.value = await _channel.invokeMethod<bool>('shared') ?? false;
+    } catch (_) {}
+  }
+
   bool _isListening = false;
   bool _draining = false;
   bool _requested = false;
@@ -23,9 +31,18 @@ class NotificationHandler {
     if (_isListening || !isSupported) return;
     _isListening = true;
     _channel.setMethodCallHandler((call) async {
+      if (call.method == 'healthChanged' || call.method == 'sharedAvailable') {
+        await refresh();
+      }
       if (call.method == 'notificationsAvailable') await _drain();
     });
-    _lifecycle = AppLifecycleListener(onResume: () => _drain());
+    _lifecycle = AppLifecycleListener(
+      onResume: () {
+        refresh();
+        _drain();
+      },
+    );
+    unawaited(refresh());
     unawaited(_drain());
   }
 
@@ -67,14 +84,17 @@ class NotificationHandler {
               throw const FormatException('Invalid payment event');
             }
             final merchant = args['merchantName'] as String;
-            final category = await ClassificationService().classify(merchant);
-            await DatabaseHelper().insertTransaction(
+            const category = pending;
+            await DatabaseHelper().capture(
               Transaction(
                 amount: amount,
                 merchantName: merchant,
                 category: category,
                 source: source,
                 eventId: eventId,
+                note: (args['item'] as String?)?.trim().isNotEmpty == true
+                    ? '商品：${(args['item'] as String).trim()}'
+                    : null,
                 timestamp: DateTime.fromMillisecondsSinceEpoch(
                   args['timestamp'] as int,
                 ),

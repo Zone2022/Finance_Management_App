@@ -1,52 +1,71 @@
 import 'package:flutter/material.dart';
+import 'material_ui.dart';
 
 class SummaryCard extends StatelessWidget {
-  final String title;
-  final String value;
-  final IconData icon;
-  final Color color;
-
   const SummaryCard({
     super.key,
-    required this.title,
-    required this.value,
-    required this.icon,
-    required this.color,
+    required this.total,
+    required this.average,
+    required this.count,
   });
+  final String total;
+  final String average;
+  final int count;
 
   @override
   Widget build(BuildContext context) {
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Icon(icon, color: color, size: 20),
-                const SizedBox(width: 6),
-                Text(
-                  title,
-                  style: const TextStyle(fontSize: 13, color: Colors.grey),
-                ),
-              ],
-            ),
-            const SizedBox(height: 8),
-            FittedBox(
+    final theme = Theme.of(context).textTheme;
+    final now = DateTime.now();
+    Widget figure(String label, String value) => Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: theme.bodyMedium?.copyWith(color: muted)),
+          const SizedBox(height: 8),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(value, style: theme.headlineSmall),
+          ),
+        ],
+      ),
+    );
+    return Paper(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.account_balance_wallet_outlined, color: violet),
+              const SizedBox(width: 8),
+              Expanded(child: Text('本月支出', style: theme.titleMedium)),
+              Text(
+                '${now.year}年${now.month}月',
+                style: theme.bodyMedium?.copyWith(color: muted),
+              ),
+            ],
+          ),
+          const SizedBox(height: 16),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: FittedBox(
               fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
               child: Text(
-                value,
-                style: TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w700,
-                  color: color,
-                ),
+                total,
+                style: theme.displayMedium?.copyWith(color: violet),
               ),
             ),
-          ],
-        ),
+          ),
+          const SizedBox(height: 24),
+          const Divider(),
+          const SizedBox(height: 16),
+          Row(
+            children: [
+              figure('日均支出', average),
+              const SizedBox(width: 16),
+              figure('交易笔数', '$count 笔'),
+            ],
+          ),
+        ],
       ),
     );
   }

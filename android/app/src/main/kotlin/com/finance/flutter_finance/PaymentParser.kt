@@ -2,9 +2,9 @@ package com.finance.flutter_finance
 
 /** Only explicit debit notices from known payment apps are eligible. */
 object PaymentParser {
-    data class Payment(val source: String, val amount: Double, val merchant: String)
+    data class Payment(val source: String, val amount: Double, val merchant: String, val item: String? = null)
 
-    fun parse(packageName: String, title: String, text: String): Payment? {
+    fun parse(packageName: String, title: String, text: String, details: List<String> = emptyList()): Payment? {
         val source = when (packageName) {
             "com.tencent.mm" -> "wechat"
             "com.eg.android.AlipayGphone" -> "alipay"
@@ -33,7 +33,11 @@ object PaymentParser {
         val raw = match.groupValues.drop(1).firstOrNull { it.isNotEmpty() } ?: return null
         val amount = raw.replace(",", "").toDoubleOrNull() ?: return null
         if (!amount.isFinite() || amount <= 0) return null
-        val merchant = Regex("(?:商户|收款方)[:：]\\s*([^\\n，,]+)").find(text)?.groupValues?.get(1)?.trim() ?: "未知商户"
-        return Payment(source, amount, merchant)
+        // Only trust explicitly labelled fields; never infer a merchant from amount or title.
+        val fields = (listOf(text) + details).distinct().joinToString("\n")
+        val endOfField = "(?=\\s*(?:商户名称|商户|收款方|交易对方|商品名称|商品|交易商品|项目)[:：]|[\\n，,；;。]|$)"
+        val merchant = Regex("(?:商户名称|商户|收款方|交易对方)[:：]\\s*([^\\n，,；;。]{1,100}?)$endOfField").find(fields)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() } ?: "未知商户"
+        val item = Regex("(?:商品名称|商品|交易商品|项目)[:：]\\s*([^\\n，,；;。]{1,100}?)$endOfField").find(fields)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() }
+        return Payment(source, amount, merchant, item)
     }
 }

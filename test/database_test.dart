@@ -22,6 +22,44 @@ void main() {
   });
   tearDown(() => db.close());
 
+  test(
+    'monthly budgets compare exact expense cents independently across years',
+    () async {
+      final december = DateTime(2026, 12);
+      final january = DateTime(2027);
+      await db.setMonthlyBudget(december, '餐饮', 123);
+      await db.setMonthlyBudget(january, '餐饮', 0);
+      await db.insertTransaction(payment(december, amount: 1.23));
+      await db.insertTransaction(
+        Transaction(
+          amount: 20,
+          merchantName: '退款',
+          category: '餐饮',
+          source: 'manual',
+          timestamp: december,
+          isExpense: false,
+        ),
+      );
+      final id = await db.insertTransaction(payment(january, amount: 0.01));
+      Future<CategoryBudget> food(DateTime month) async =>
+          (await db.getMonthlyBudgets(
+            month,
+          )).singleWhere((r) => r.category == '餐饮');
+      expect(await food(december), (
+        category: '餐饮',
+        spentFen: 123,
+        limitFen: 123,
+      ));
+      expect(await food(january), (category: '餐饮', spentFen: 1, limitFen: 0));
+      await db.setMonthlyBudget(january, '餐饮', 2);
+      await db.deleteTransaction(id);
+      expect(await food(january), (category: '餐饮', spentFen: 0, limitFen: 2));
+      await db.setMonthlyBudget(january, '餐饮', null);
+      expect((await food(january)).limitFen, isNull);
+      expect((await food(december)).limitFen, 123);
+    },
+  );
+
   test('concurrent initialization shares one database', () async {
     final handles = await Future.wait(List.generate(8, (_) => db.database));
     expect(handles.every((handle) => identical(handle, handles.first)), isTrue);
@@ -161,6 +199,7 @@ void main() {
         expect((await migrated.getCategories()).single.name, '餐饮');
         expect(await migrated.matchCategory('旧商户付款'), '交通');
         expect(await migrated.getTotalExpense(), 12.34);
+        await migrated.setMonthlyBudget(DateTime(2026, 8), '餐饮', 1234);
         await migrated.close();
         migrated = DatabaseHelper.forTesting(databaseFactoryFfi, path);
         expect(
@@ -168,6 +207,11 @@ void main() {
           'old-payment',
         );
         expect((await migrated.getMerchantRules()).single.keyword, '旧商户');
+        expect((await migrated.getMonthlyBudgets(DateTime(2026, 8))).single, (
+          category: '餐饮',
+          spentFen: 1234,
+          limitFen: 1234,
+        ));
       } finally {
         await migrated?.close();
         await temp.delete(recursive: true);

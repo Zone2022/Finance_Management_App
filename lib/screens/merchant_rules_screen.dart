@@ -1,3 +1,4 @@
+import '../widgets/material_ui.dart';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../database/database_helper.dart';
@@ -42,14 +43,22 @@ class _MerchantRulesScreenState extends State<MerchantRulesScreen> {
   }
 
   Future<void> _edit([MerchantRule? rule]) async {
+    List<Category> categories;
+    try {
+      categories = await context.read<DatabaseHelper>().getCategories();
+    } catch (_) {
+      categories = Category.defaults;
+    }
+    if (!mounted || categories.isEmpty) return;
     final controller = TextEditingController(text: rule?.keyword ?? '');
-    String category = Category.defaults.any((c) => c.name == rule?.category)
+    String category = categories.any((c) => c.name == rule?.category)
         ? rule!.category
-        : '其他';
+        : categories.first.name;
     final route = DialogRoute<bool>(
       context: context,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
+          scrollable: true,
           title: Text(rule == null ? '新增规则' : '编辑规则'),
           content: Column(
             mainAxisSize: MainAxisSize.min,
@@ -66,7 +75,7 @@ class _MerchantRulesScreenState extends State<MerchantRulesScreen> {
               DropdownButtonFormField<String>(
                 initialValue: category,
                 decoration: const InputDecoration(labelText: '分类'),
-                items: Category.defaults
+                items: categories
                     .map(
                       (c) =>
                           DropdownMenuItem(value: c.name, child: Text(c.name)),
@@ -81,7 +90,7 @@ class _MerchantRulesScreenState extends State<MerchantRulesScreen> {
               onPressed: () => Navigator.pop(dialogContext, false),
               child: const Text('取消'),
             ),
-            FilledButton(
+            SaveButton(
               onPressed: () {
                 if (controller.text.trim().isNotEmpty) {
                   Navigator.pop(dialogContext, true);
@@ -123,6 +132,7 @@ class _MerchantRulesScreenState extends State<MerchantRulesScreen> {
     final confirm = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
+        scrollable: true,
         title: const Text('删除规则？'),
         content: Text('删除“${rule.keyword}”后，新的交易将不再使用此规则。已有交易不会改变。'),
         actions: [
@@ -131,6 +141,7 @@ class _MerchantRulesScreenState extends State<MerchantRulesScreen> {
             child: const Text('取消'),
           ),
           TextButton(
+            style: TextButton.styleFrom(foregroundColor: rust),
             onPressed: () => Navigator.pop(dialogContext, true),
             child: const Text('删除'),
           ),
@@ -170,57 +181,59 @@ class _MerchantRulesScreenState extends State<MerchantRulesScreen> {
           ),
         ],
       ),
-      body: Column(
-        children: [
-          const Padding(
-            padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text('商户名称包含关键词时应用分类；关键词越长优先级越高，相同长度时新规则优先。规则修改只影响之后的分类。'),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(16),
-            child: TextField(
-              onChanged: (value) => setState(() => search = value.trim()),
-              decoration: const InputDecoration(
-                prefixIcon: Icon(Icons.search),
-                labelText: '搜索关键词或分类',
-                border: OutlineInputBorder(),
+      body: PageWidth(
+        child: Column(
+          children: [
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 16, 16, 0),
+              child: Text('商户名称包含关键词时应用分类；关键词越长优先级越高，相同长度时新规则优先。规则修改只影响之后的分类。'),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: TextField(
+                onChanged: (value) => setState(() => search = value.trim()),
+                decoration: const InputDecoration(
+                  prefixIcon: Icon(Icons.search),
+                  labelText: '搜索关键词或分类',
+                  border: OutlineInputBorder(),
+                ),
               ),
             ),
-          ),
-          Expanded(
-            child: loading
-                ? const Center(child: CircularProgressIndicator())
-                : error != null
-                ? Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(error!),
-                        TextButton(onPressed: _load, child: const Text('重试')),
-                      ],
+            Expanded(
+              child: loading
+                  ? const Center(child: CircularProgressIndicator())
+                  : error != null
+                  ? Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(error!),
+                          TextButton(onPressed: _load, child: const Text('重试')),
+                        ],
+                      ),
+                    )
+                  : filtered.isEmpty
+                  ? const Center(child: Text('没有匹配的规则'))
+                  : ListView.separated(
+                      itemCount: filtered.length,
+                      separatorBuilder: (_, __) => const Divider(height: 1),
+                      itemBuilder: (context, index) {
+                        final rule = filtered[index];
+                        return ListTile(
+                          title: Text(rule.keyword),
+                          subtitle: Text('${rule.category} · ${rule.origin}'),
+                          onTap: () => _edit(rule),
+                          trailing: IconButton(
+                            tooltip: '删除 ${rule.keyword}',
+                            icon: const Icon(Icons.delete_outline, color: pink),
+                            onPressed: () => _delete(rule),
+                          ),
+                        );
+                      },
                     ),
-                  )
-                : filtered.isEmpty
-                ? const Center(child: Text('没有匹配的规则'))
-                : ListView.separated(
-                    itemCount: filtered.length,
-                    separatorBuilder: (_, __) => const Divider(height: 1),
-                    itemBuilder: (context, index) {
-                      final rule = filtered[index];
-                      return ListTile(
-                        title: Text(rule.keyword),
-                        subtitle: Text(rule.category),
-                        onTap: () => _edit(rule),
-                        trailing: IconButton(
-                          tooltip: '删除 ${rule.keyword}',
-                          icon: const Icon(Icons.delete_outline),
-                          onPressed: () => _delete(rule),
-                        ),
-                      );
-                    },
-                  ),
-          ),
-        ],
+            ),
+          ],
+        ),
       ),
     );
   }

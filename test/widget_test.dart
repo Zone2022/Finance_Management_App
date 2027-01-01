@@ -12,6 +12,23 @@ import 'package:flutter_finance/widgets/trend_line_chart.dart';
 import 'package:flutter_finance/widgets/expense_pie_chart.dart';
 
 class FakeDatabase implements DatabaseHelper {
+  @override
+  Future<List<Plan>> budgetView(DateTime date, String kind) async => [
+    (
+      kind: kind,
+      name: '总预算',
+      used: 0,
+      limit: null,
+      override: false,
+      recurring: false,
+    ),
+  ];
+  @override
+  Future<({int count, int amount})> inboxSize() async => (count: 0, amount: 0);
+  @override
+  Future<List<String>> choices(String kind) async => ['餐饮', '交通'];
+  @override
+  Future<List<RowData>> links(int? id) async => [];
   final updates = StreamController<void>.broadcast();
   String? lastSource;
   bool fail = false;
@@ -39,6 +56,11 @@ class FakeDatabase implements DatabaseHelper {
 
   @override
   Stream<void> get changes => updates.stream;
+  @override
+  Future<List<Transaction>> inboxRows({
+    String? category,
+    String? source,
+  }) async => rows;
   @override
   Future<List<Transaction>> getTransactions({
     DateTime? startDate,
@@ -83,6 +105,45 @@ void main() {
   Widget app(Widget child) =>
       Provider<DatabaseHelper>.value(value: db, child: child);
 
+  testWidgets('small dark phone, large type, reduced motion and keyboard', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(320, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      app(
+        MaterialApp(
+          theme: ThemeData.dark(),
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(context).copyWith(
+              textScaler: const TextScaler.linear(1.4),
+              disableAnimations: true,
+            ),
+            child: child!,
+          ),
+          home: const MainShell(),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    for (final label in ['预算', '账单']) {
+      await tester.tap(find.text(label).last);
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    }
+    await tester.tap(find.byTooltip('新增交易'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 260);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(find.text('保存').hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets(
     'home shortcut navigates to transactions without private state access',
     (tester) async {
@@ -90,7 +151,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('查看全部流水'));
       await tester.pumpAndSettle();
-      expect(find.text('交易流水'), findsOneWidget);
+      expect(find.text('疑似重复'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     },
@@ -102,6 +163,8 @@ void main() {
     await tester.pumpWidget(
       app(const MaterialApp(home: Scaffold(body: TransactionsScreen()))),
     );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('筛选'));
     await tester.pumpAndSettle();
     await tester.tap(find.byType(DropdownButtonFormField<String>).at(1));
     await tester.pumpAndSettle();
@@ -162,12 +225,13 @@ void main() {
       app(const MaterialApp(home: Scaffold(body: TransactionsScreen()))),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.text('新增交易'));
+    await tester.tap(find.byTooltip('新增交易'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.widgetWithText(TextFormField, '金额（元）'),
       '10.25',
     );
+    await tester.ensureVisible(find.widgetWithText(TextFormField, '商户或用途'));
     await tester.enterText(find.widgetWithText(TextFormField, '商户或用途'), '测试商户');
     await tester.ensureVisible(find.text('保存'));
     await tester.tap(find.text('保存'));
@@ -186,6 +250,7 @@ void main() {
     expect(db.rows.single.amount, 12.5);
     await tester.longPress(find.text('测试商户'));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('删除').last);
     await tester.tap(find.text('删除').last);
     await tester.pumpAndSettle();
     expect(find.text('暂无交易记录'), findsOneWidget);
